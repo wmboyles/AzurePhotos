@@ -351,13 +351,14 @@ $(document).ready(() => {
     /**
      * Items queued for upload
      * @type {Array<{
-     *  id: `${string}-${string}-${string}-${string}-${string}`;
+     *  id: number;
      *  fingerprint: string;
      *  file: File;
      *  previewUrl: string;
      * }>}
      */
     let itemsToUpload = [];
+    let nextUploadId = 0;
     /**
      * Collection of fingerprints of files queued for upload
      * @type {Set<string>}
@@ -387,30 +388,22 @@ $(document).ready(() => {
         $("#submitUpload").prop("disabled", itemsToUpload.length === 0);
     }
 
-    // Open fullsize modal when clicking on a thumbnail
-    $("#fullsizeModal").on('show.bs.modal', function (event) {
-        const trigger = event.relatedTarget;
-        const fullSrc = trigger.getAttribute('data-full');
+    function openPhotoViewer(trigger) {
+        const fullSrc = trigger.getAttribute("data-full");
         modalPhotoName = fullSrc.slice("/fullsize/".length);
 
         const fullsizeModalBody = document.getElementById("fullsizeModalBody");
-
-        // Clear any existing parts of the modal body
         fullsizeModalBody.innerHTML = "";
 
-        // Build a new img or video inside the modal body
         if (isVideo(fullSrc)) {
             const video = document.createElement("video");
             video.className = "img-fluid";
             video.controls = true;
+            video.playsInline = true;
+            video.preload = "metadata";
             video.title = modalPhotoName;
             video.draggable = false;
-
-            const source = document.createElement("source");
-            source.src = fullSrc;
-            source.type = "video/mp4";
-
-            video.appendChild(source);
+            video.src = fullSrc;
             fullsizeModalBody.appendChild(video);
             video.load();
         } else {
@@ -423,15 +416,15 @@ $(document).ready(() => {
             fullsizeModalBody.appendChild(img);
         }
 
-        // Populate title
         $("#fullsizeModalLabel").text(modalPhotoName);
-
-        // Make new tab viewing buttons work
-        $("#viewerOriginal, #viewerDownload").attr("href", `/fullsize/${modalPhotoName}`);
-    });
-
-    // Close fullsize modal
-    $("#fullsizeModal").on("hidden.bs.modal", async function () {
+        $("#viewerOriginal, #viewerDownload")
+            .attr("href", `/fullsize/${modalPhotoName}`);
+        
+        bootstrap.Modal.getOrCreateInstance(
+            document.getElementById("fullsizeModal")
+        ).show(trigger);
+    }
+    async function closePhotoViewer() {
         // Clear any existing parts of the modal body
         // This should also stop a video that was playing
         const fullsizeModalBody = document.getElementById("fullsizeModalBody");
@@ -464,7 +457,8 @@ $(document).ready(() => {
         // Clear modal body
         fullsizeModalBody.innerHTML = "";
         modalPhotoName = null;
-    });
+    }
+    $("#fullsizeModal").on("hidden.bs.modal", closePhotoViewer);
 
     // Drag and drop photos for upload
     $("#uploadDropZone").on("dragover", function (event) {
@@ -498,7 +492,7 @@ $(document).ready(() => {
             itemsToUploadFingerprints.add(fingerprint);
 
             const item = {
-                id: crypto.randomUUID(),
+                id: ++nextUploadId,
                 fingerprint,
                 file,
                 previewUrl: URL.createObjectURL(file)
@@ -513,16 +507,13 @@ $(document).ready(() => {
     /**
      * Add an item to the UI for rendering
      * @param {{
-     *  id: `${string}-${string}-${string}-${string}-${string}`;
+     *  id: number;
      *  fingerprint: string;
      *  file: File;
      *  previewUrl: string;
      * }} item 
      */
     function appendUploadPreview(item) {
-        const isImage = item.file.type.startsWith("image/");
-        const isVideo = item.file.type.startsWith("video/");
-
         const col = $("<div>")
             .addClass("col")
             .attr("data-upload-id", item.id);
@@ -530,13 +521,14 @@ $(document).ready(() => {
             .addClass("photo-card position-relative");
 
         let previewElement = null;
-        if (isImage) {
+        if (isPhoto(item.file.name)) {
             previewElement = $("<img>")
                 .addClass("img-fluid img-thumbnail")
                 .attr("src", item.previewUrl)
                 .attr("title", item.file.name)
+                .attr("alt", item.file.name)
                 .prop("draggable", false);
-        } else if (isVideo) {
+        } else if (isVideo(item.file.name)) {
             previewElement = $("<video>")
                 .addClass("img-thumbnail")
                 .attr("title", item.file.name)
@@ -560,6 +552,15 @@ $(document).ready(() => {
             .text("x");
 
         if (previewElement) {
+            previewElement.on("error", () => {
+                console.warn("Could not preview upload:", item.file.name);
+                previewElement.replaceWith(
+                    $("<div>").addClass("ratio ratio-1x1 bg-light")
+                        .append($("<div>").addClass("d-flex flex-column justify-content-center p-2 small")
+                            .append($("<span>").text(item.file.name))
+                            .append($("<span>").text("Preview unavailable")))
+                );
+            });
             photoCard.append(previewElement);
         }
         photoCard.append(removeButton);
@@ -603,7 +604,7 @@ $(document).ready(() => {
                     return false;
                 }
 
-                if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+                if (file.type && !file.type.startsWith("image/") && !file.type.startsWith("video/")) {
                     alert(`${file.name} is not a photo nor a video`);
                     return false
                 }
@@ -646,17 +647,8 @@ $(document).ready(() => {
     });
 
     // Delete photos and videos
-    // TODO: Deduplicate these delete functions
-    $(".photo-action.delete-btn").click(function (event) {
+    function deleteFromCheckedItems() {
         const isAlbum = (typeof album) !== "undefined";
-        const basePath = isAlbum ? `/api/albums/${album}` : `/delete`;
-
-        // If we clicked the delete button on an unchecked item, add it to selected items
-        const selected = event.currentTarget.dataset.selected;
-        $(`.photo-checkbox[value='${selected}']`)
-            .prop("checked", true)
-            .trigger("change")
-
         const confirmMessage = `Are you sure you want to remove ${checkedItems.size} items${isAlbum ? ' from this album' : ''}?`;
         if (!confirm(confirmMessage)) {
             return;
@@ -665,6 +657,7 @@ $(document).ready(() => {
         $("#operationProgress .progress-bar").addClass("progress-bar-animated");
         $("#operationProgress").show();
 
+        const basePath = isAlbum ? `/api/albums/${album}` : `/delete`;
         doWithProgressBarWithConcurrency(
             checkedItems,
             (file) => deleteFile(file, `${basePath}/${file}`),
@@ -678,6 +671,8 @@ $(document).ready(() => {
                 }
 
                 checkedItems.clear();
+                $("#selectionCount").text(`${checkedItems.size} selected`);
+                $("#selectionBar").prop("hidden", checkedItems.size == 0);
             })
             .finally(() => {
                 $("#operationProgress .progress-bar").removeClass("progress-bar-animated");
@@ -685,12 +680,25 @@ $(document).ready(() => {
                     $("#operationProgress").hide(); 
                 }, 500);
             });
-    });
-    $("#viewerDeleteBtn").click(function (event) {
-        const isAlbum = (typeof album) !== "undefined";
-        const basePath = isAlbum ? `/api/albums/${album}` : `/delete`;
+    }
+    $("#viewerDeleteBtn").click(function () {
+        // Select the modal photo
+        $(`.photo-checkbox[value='${modalPhotoName}']`)
+            .prop("checked", true)
+            .trigger("change");
 
-        const confirmMessage = `Are you sure you want to remove ${modalPhotoName}${isAlbum ? ' from this album' : ''}?`;
+        // Clear the modal
+        bootstrap.Modal.getInstance(fullsizeModal).hide();
+        modalPhotoName = null;
+        fullsizeModalBody.innerHTML = "";
+
+        deleteFromCheckedItems();
+    });
+    $("#deleteSelectionBtn").click(deleteFromCheckedItems);
+
+    // Place photos and videos in album
+    function moveCheckedItems(targetAlbum) {
+        const confirmMessage = `Are you sure you want to move ${checkedItems.size} items to '${targetAlbum}'?`;
         if (!confirm(confirmMessage)) {
             return;
         }
@@ -698,27 +706,33 @@ $(document).ready(() => {
         $("#operationProgress .progress-bar").addClass("progress-bar-animated");
         $("#operationProgress").show();
 
+        const basePath = `/api/albums/${targetAlbum}`;
+        const inAlbum = (typeof album) !== "undefined";
+        const queryString = inAlbum
+            ? new URLSearchParams({
+                "currentAlbum": album
+            }).toString()
+            : "";
         doWithProgressBarWithConcurrency(
-            new Set([modalPhotoName]),
-            (file) => deleteFile(file, `${basePath}/${file}`),
+            checkedItems,
+            (file) => moveToAlbum(file, `${basePath}/${file}?${queryString}`),
             4
         )
             .then(({ successCount, failureCount, totalCount, errors }) => {
                 if (failureCount) {
-                    console.warn("Some deletes failed:", errors);
-                    alert(`${successCount}/${totalCount} deletes succeeded`);
+                    console.warn("Some moves failed:", errors);
+                    alert(`${successCount}/${totalCount} moves succeeded`);
                     return;
                 }
+                
+                if (modalPhotoName !== null) {
+                    bootstrap.Modal.getInstance(fullsizeModal).hide();
+                    modalPhotoName = null;
+                }
 
-                // Remove the deleted photo from the page.
-                $(`.photo-checkbox[value="${CSS.escape(modalPhotoName)}"]`)
-                    .closest(".photo-item")
-                    .remove();
-
-                // Clear the modal
-                bootstrap.Modal.getInstance(fullsizeModal).hide();
-                modalPhotoName = null;
-                fullsizeModalBody.innerHTML = "";
+                checkedItems.clear();
+                $("#selectionCount").text(`${checkedItems.size} selected`);
+                $("#selectionBar").prop("hidden", checkedItems.size == 0);
             })
             .finally(() => {
                 $("#operationProgress .progress-bar").removeClass("progress-bar-animated");
@@ -726,141 +740,179 @@ $(document).ready(() => {
                     $("#operationProgress").hide(); 
                 }, 500);
             });
-    });
-
-    // Place photos and videos in album
-    // TODO: Deduplicate these move functions
-    $(".photo-action.album-btn").siblings("ul").find("li .dropdown-item").each(function () {
-        const li = $(this);
-        const targetAlbum = li.text();
-        const inAlbum = (typeof album) !== "undefined";
-
-        li.click((_) => {
-            const name = li.closest("ul.dropdown-menu")
-                .siblings(".photo-action.album-btn")
-                .data("name");
-
-            // Add photo to selection
-            $(`.photo-checkbox[value='${name}']`)
-                .prop("checked", true)
-                .trigger("change");
-
-            if (!confirm(`Are you sure you want to move ${checkedItems.size} items to '${targetAlbum}'?`)) {
-                return;
-            }
-
-            $("#operationProgress .progress-bar").addClass("progress-bar-animated");
-            $("#operationProgress").show();
-
-            const basePath = `/api/albums/${targetAlbum}`;
-            const queryString = inAlbum
-                ? new URLSearchParams({
-                    "currentAlbum": album
-                }).toString()
-                : "";
-            doWithProgressBarWithConcurrency(
-                checkedItems,
-                (file) => moveToAlbum(file, `${basePath}/${file}?${queryString}`),
-                4
-            )
-                .then(({ successCount, failureCount, totalCount, errors }) => {
-                    if (failureCount) {
-                        console.warn("Some moves failed:", errors);
-                        alert(`${successCount}/${totalCount} moves succeeded`);
-                        return;
-                    }
-                    
-                    if (modalPhotoName !== null) {
-                        bootstrap.Modal.getInstance(fullsizeModal).hide();
-                        modalPhotoName = null;
-                    }
-
-                    checkedItems.clear();
-                })
-                .finally(() => {
-                    $("#operationProgress .progress-bar").removeClass("progress-bar-animated");
-                    setTimeout(() => { 
-                        $("#operationProgress").hide(); 
-                    }, 500);
-                });
-        });
-    });
+    }
     $("#viewerMoveBtn").siblings("ul").find("li .dropdown-item").each(function() {
         const li = $(this);
         const targetAlbum = li.text();
-        const inAlbum = (typeof album) !== "undefined";
 
-        li.click((_) => {
-            const name = modalPhotoName;
+        li.click(() => {
+            // Add modal to selection
+            $(`.photo-checkbox[value='${modalPhotoName}']`)
+                .prop("checked", true)
+                .trigger("change");
 
-            if (!confirm(`Are you sure you want to move ${name} to '${targetAlbum}'?`)) {
-                return;
-            }
+            // Clear the modal
+            bootstrap.Modal.getInstance(fullsizeModal).hide();
+            modalPhotoName = null;
+            fullsizeModalBody.innerHTML = "";
 
-            $("#operationProgress .progress-bar").addClass("progress-bar-animated");
-            $("#operationProgress").show();
+            moveCheckedItems(targetAlbum);
+        });
+    });
+    $("#moveSelectionBtn").siblings("ul").find("li .dropdown-item").each(function () {
+        const li = $(this);
+        const targetAlbum = li.text();
 
-            const basePath = `/api/albums/${targetAlbum}`;
-            const queryString = inAlbum
-                ? new URLSearchParams({
-                    "currentAlbum": album
-                }).toString()
-                : "";
-            doWithProgressBarWithConcurrency(
-                new Set([modalPhotoName]),
-                (file) => moveToAlbum(file, `${basePath}/${file}?${queryString}`),
-                4
-            )
-                .then(({ successCount, failureCount, totalCount, errors }) => {
-                    if (failureCount) {
-                        console.warn("Some moves failed:", errors);
-                        alert(`${successCount}/${totalCount} moves succeeded`);
-                        return;
-                    }
-
-                    // Remove the deleted photo from the page.
-                    $(`.photo-checkbox[value="${CSS.escape(modalPhotoName)}"]`)
-                        .closest(".photo-item")
-                        .remove();
-                    
-                    // Clear the modal
-                    bootstrap.Modal.getInstance(fullsizeModal).hide();
-                    modalPhotoName = null;
-                    fullsizeModalBody.innerHTML = "";
-                })
-                .finally(() => {
-                    $("#operationProgress .progress-bar").removeClass("progress-bar-animated");
-                    setTimeout(() => { 
-                        $("#operationProgress").hide(); 
-                    }, 500);
-                });
-        })
+        li.click((_) => moveCheckedItems(targetAlbum));
     });
 
-    // Select photos and videos
-    $(".photo-checkbox").on("change", function (_) {
-        const selected = $(this).val()
-        if (this.checked) {
-            checkedItems.add(selected)
-        } else {
-            checkedItems.delete(selected)
+    // Manage selection mode and selection bar
+    function updateSelectionUI() {
+        const selectionMode = checkedItems.size > 0;
+
+        $("#photos").toggleClass("selection-mode", selectionMode);
+        $("#selectionCount").text(`${checkedItems.size} selected`);
+        $("#selectionBar").prop("hidden", !selectionMode);
+    }
+
+    // Photo mouse click
+    // Normal mode: Open fullsize viewer modal
+    // Selection mode: Add/remove photo from selection
+    $("#photos").on("click", ".photo-card", function (event) {
+        // Ignore clicks generated after a long press
+        if (suppressNextClick.has(this)) {
+            suppressNextClick.delete(this);
+            return;
         }
+
+        // Checkboxes have their own handler
+        if ($(event.target).closest(".photo-checkbox").length) {
+            return;
+        }
+
+        const checkbox = $(this).find(".photo-checkbox")[0];
+
+        // Selection mode
+        if ($("#photos").hasClass("selection-mode")) {
+            checkbox.checked = !checkbox.checked;
+            $(checkbox).trigger("change");
+        }
+        // Normal mode 
+        else {
+            const image = $(this).find("img")[0];
+            openPhotoViewer(image);
+        }
+    });
+
+    // Photo touch
+    // Short press opens the modal
+    // Long press selects the image and enters selection mode
+    const longPressDuration = 500;
+    const movementThreshold = 10;
+    const suppressNextClick = new WeakSet();
+    let activePress = null;
+    function cancelActivePress() {
+        clearTimeout(activePress?.timer);
+        activePress = null;
+    }
+    $("#photos").on("pointerdown", ".photo-card", function (event) {
+        cancelActivePress();
+        const pointer = event.originalEvent;
+        // Mouse clicks handled separately above.
+        if (!pointer.isPrimary || pointer.pointerType === "mouse") {
+            return;
+        }
+
+        // Checkboxes have their own handler
+        if ($(event.target).closest(".photo-checkbox").length) {
+            return;
+        }
+
+        const card = this;
+        suppressNextClick.delete(card);
+        const startX = pointer.clientX;
+        const startY = pointer.clientY;
+
+        activePress = {
+            card,
+            startX, startY,
+            pointerId: pointer.pointerId,
+            timer: setTimeout(() => {
+                const checkbox = $(this).find(".photo-checkbox")[0];
+
+                // Long press only selects, not deselects
+                if (!checkbox.checked) {
+                    checkbox.checked = true;
+                    $(checkbox).trigger("change");
+                }
+
+                // The click generated after pointerup should be ignored
+                suppressNextClick.add(card);
+            }, longPressDuration)
+        };
+    });
+
+    // Android compatability: Suppress context menu on long-press
+    $("#photos").on("contextmenu", ".photo-card", function (event) {
+        event.preventDefault();
+    });
+
+    // Track movement and release globally so the gesture can end outside the photo card
+    $(document).on("pointermove", function (event) {
+        const pointer = event.originalEvent;
+        if (!activePress || pointer.pointerId !== activePress.pointerId) {
+            return;
+        }
+
+        const dx = pointer.clientX - activePress.startX;
+        const dy = pointer.clientY - activePress.startY;
+
+        if (Math.hypot(dx, dy) > movementThreshold) {
+            cancelActivePress();
+        }
+    });
+
+    $(document).on("pointerup pointercancel", function (event) {
+        if (!activePress || event.originalEvent.pointerId !== activePress.pointerId) {
+            return;
+        }
+
+        cancelActivePress();
+    });
+    $(window).on("blur", cancelActivePress);
+
+    // Select and unselect photos and videos
+    $(".photo-checkbox").on("change", function (_) {
+        const selected = $(this).val();
+
+        if (this.checked) {
+            checkedItems.add(selected);
+        } else {
+            checkedItems.delete(selected);
+        }
+
+        updateSelectionUI();
     });
 
     // Clear selected photos and videos
+    function unselectAll() {
+        $(".photo-checkbox").prop("checked", false);
+        checkedItems.clear();
+        updateSelectionUI();
+    }
     $(document).on("keydown", function (event) {
-        if (event.key === "Escape") {
-            // Do not uncheck anything if the modal was closing
-            if (event.target.id === "fullsizeModal") {
-                return;
-            }
-
-            $(".photo-checkbox")
-                .prop("checked", false)
-                .trigger("change")
-            checkedItems.clear();
+        if (event.key !== "Escape") {
+            return;
         }
+
+        // Do not uncheck anything if the modal was closing
+        if (event.target.id === "fullsizeModal") {
+            return;
+        }
+
+        unselectAll();
     });
+    $("#clearSelectionBtn").click(unselectAll);
 
     // Show create album form
     $("#createAlbumCard").click(function() {
