@@ -37,12 +37,13 @@ const VIDEO_EXTENSIONS = new Set([
  * @returns {string?}
  */
 function getExtension(filename) {
-    if (typeof filename !== "string") {
+    if (typeof filename !== 'string') {
         return null;
     }
 
     const lastIdx = filename.lastIndexOf(".");
-    return filename.slice(lastIdx).trim().toLowerCase();
+    const extension = filename.slice(lastIdx).trim().toLowerCase();
+    return extension;
 }
 
 /**
@@ -78,7 +79,7 @@ function isValidAlbumName(albumName, existingAlbumNames) {
     }
 
     const trimmedAlbumName = albumName.trim();
-    if (!trimmedAlbumName || trimmedAlbumName.length > 1024 || existingAlbumNames.includes(trimmedAlbumName)) {
+    if (!trimmedAlbumName || trimmedAlbumName.length > 1024) {
         return false;
     }
 
@@ -95,6 +96,10 @@ function isValidAlbumName(albumName, existingAlbumNames) {
         if (o === 47 || o === 92 || o === 35 || o === 63) {
             return false;
         }
+    }
+
+    if (existingAlbumNames.includes(trimmedAlbumName)) {
+        return false;
     }
 
     return true;
@@ -191,15 +196,13 @@ function updateNavigation(navLinks, active) {
 // Flask provides `albums` on both pages and `album` on an album page.
 $(document).ready(() => {
     const inAlbum = typeof album !== "undefined";
-    const mediaGrid = document.getElementById("mediaGrid");
+    const mediaGrid = document.getElementById("photos");
     const views = $("section[data-page-view]");
     const navLinks = $('nav[aria-label="Main navigation"] a[data-view]');
     const uploads = new Map();
     const scrollPositions = {};
     let currentView = null;
     let busy = false;
-    let longPress = null;
-    let suppressPhotoClick = false;
     const viewer = createViewer({
         mediaGrid,
         getExtension,
@@ -209,7 +212,7 @@ $(document).ready(() => {
     });
 
     function mediaButtons() {
-        return Array.from(mediaGrid.querySelectorAll(".photo-open"));
+        return Array.from(mediaGrid.querySelectorAll("img[data-full]"));
     }
 
     function selectedFiles() {
@@ -218,13 +221,12 @@ $(document).ready(() => {
 
     function updateUI() {
         const count = selectedFiles().length;
-        document.body.classList.toggle("is-selecting", count > 0);
+        $("#photos").toggleClass("selection-mode", count > 0);
         document.getElementById("selectionBar").hidden = count === 0;
-        document.getElementById("mediaEmptyState").hidden = mediaGrid.children.length > 0;
         $("#selectionCount").text(`${count} selected`);
-        $("#clearSelectionBtn, #formFileLg, .photo-checkbox, .photo-open").prop("disabled", busy);
+        $("#clearSelectionBtn, #formFileLg, .photo-checkbox").prop("disabled", busy);
         $("#submitUpload").prop("disabled", busy || uploads.size === 0);
-        $("#deleteSelectedBtn, #moveSelectedBtn").prop("disabled", busy || count === 0);
+        $("#deleteSelectionBtn, #moveSelectionBtn").prop("disabled", busy || count === 0);
         viewer.updateControls();
         navLinks.attr("aria-disabled", String(busy)).toggleClass("opacity-50", busy);
     }
@@ -284,63 +286,77 @@ $(document).ready(() => {
     });
     $("#clearSelectionBtn").on("click", clearSelection);
     $(".photo-checkbox").on("change", updateUI);
-    $(mediaGrid).on("click", ".photo-open", function (event) {
+    $("#photos").on("click", ".photo-card", function (event) {
         if (busy) {
             return;
         }
-        if (suppressPhotoClick && event.detail > 0) {
-            suppressPhotoClick = false;
+        // Ignore clicks generated after a long press.
+        if (suppressNextClick.has(this)) {
+            suppressNextClick.delete(this);
             return;
         }
-        if (selectedFiles().length) {
-            const box = $(this).siblings(".photo-checkbox");
-            box.prop("checked", !box.prop("checked"));
-            updateUI();
+        if ($(event.target).closest(".photo-checkbox").length) {
+            return;
+        }
+        const checkbox = $(this).find(".photo-checkbox")[0];
+        if ($("#photos").hasClass("selection-mode")) {
+            checkbox.checked = !checkbox.checked;
+            $(checkbox).trigger("change");
         } else {
-            viewer.open(this);
+            viewer.open($(this).find("img")[0]);
         }
     });
-    $(mediaGrid).on("contextmenu", ".photo-open", event => event.preventDefault());
 
-    function cancelLongPress() {
-        clearTimeout(longPress?.timer);
-        longPress = null;
+    const longPressDuration = 500;
+    const movementThreshold = 10;
+    const suppressNextClick = new WeakSet();
+    let activePress = null;
+    function cancelActivePress() {
+        clearTimeout(activePress?.timer);
+        activePress = null;
     }
 
-    document.addEventListener("pointerdown", event => {
-        cancelLongPress();
-        if (!event.isPrimary) {
+    $("#photos").on("pointerdown", ".photo-card", function (event) {
+        cancelActivePress();
+        const pointer = event.originalEvent;
+        if (!pointer.isPrimary || pointer.pointerType === "mouse" || busy) {
             return;
         }
-        suppressPhotoClick = false;
-        if (event.pointerType === "mouse" || busy) {
+        if ($(event.target).closest(".photo-checkbox").length) {
             return;
         }
-        const button = event.target.closest(".photo-open");
-        if (!button || selectedFiles().length) {
-            return;
-        }
-        longPress = {
-            pointerId: event.pointerId,
-            x: event.clientX,
-            y: event.clientY,
+        const card = this;
+        suppressNextClick.delete(card);
+        activePress = {
+            pointerId: pointer.pointerId,
+            startX: pointer.clientX,
+            startY: pointer.clientY,
             timer: setTimeout(() => {
-                $(button).siblings(".photo-checkbox").prop("checked", true);
-                suppressPhotoClick = true;
-                updateUI();
-            }, 450),
+                const checkbox = $(card).find(".photo-checkbox")[0];
+                if (!checkbox.checked) {
+                    checkbox.checked = true;
+                    $(checkbox).trigger("change");
+                }
+                suppressNextClick.add(card);
+            }, longPressDuration),
         };
     });
-    document.addEventListener("pointermove", event => {
-        if (longPress?.pointerId !== event.pointerId) {
+    $("#photos").on("contextmenu", ".photo-card", event => event.preventDefault());
+    $(document).on("pointermove", event => {
+        const pointer = event.originalEvent;
+        if (!activePress || pointer.pointerId !== activePress.pointerId) {
             return;
         }
-        if (Math.hypot(event.clientX - longPress.x, event.clientY - longPress.y) > 10) {
-            cancelLongPress();
+        if (Math.hypot(pointer.clientX - activePress.startX, pointer.clientY - activePress.startY) > movementThreshold) {
+            cancelActivePress();
         }
     });
-    document.addEventListener("pointerup", cancelLongPress);
-    document.addEventListener("pointercancel", cancelLongPress);
+    $(document).on("pointerup pointercancel", event => {
+        if (activePress && event.originalEvent.pointerId === activePress.pointerId) {
+            cancelActivePress();
+        }
+    });
+    $(window).on("blur", cancelActivePress);
     window.addEventListener("popstate", () => {
         updatePage();
         viewer.syncHistory();
@@ -361,16 +377,28 @@ $(document).ready(() => {
             const previewUrl = URL.createObjectURL(file);
             uploads.set(id, { file, previewUrl });
             const card = $("<div>", { class: "photo-card position-relative" });
-            const thumbnailClass = "img-thumbnail d-block w-100 p-0 border-0 object-fit-cover";
-            if (file.type.startsWith("image/")) {
-                card.append($("<img>", { class: thumbnailClass, src: previewUrl, title: file.name, draggable: false }));
-            } else if (file.type.startsWith("video/")) {
-                card.append($("<video>", { class: thumbnailClass, src: previewUrl, title: file.name })
-                    .prop({ muted: true, playsInline: true, preload: "metadata" }));
+            let preview = null;
+            if (isPhoto(file.name)) {
+                preview = $("<img>", {
+                    class: "img-fluid img-thumbnail", src: previewUrl, title: file.name, alt: file.name, draggable: false,
+                });
+            } else if (isVideo(file.name)) {
+                preview = $("<video>", { class: "img-thumbnail", src: previewUrl, title: file.name, draggable: false })
+                    .prop({ muted: true, playsInline: true, preload: "metadata" });
+            }
+            if (preview) {
+                preview.on("error", () => {
+                    console.warn("Could not preview upload:", file.name);
+                    preview.replaceWith($("<div>").addClass("ratio ratio-1x1 bg-light")
+                        .append($("<div>").addClass("d-flex flex-column justify-content-center p-2 small")
+                            .append($("<span>").text(file.name))
+                            .append($("<span>").text("Preview unavailable"))));
+                });
+                card.append(preview);
             }
             card.append($("<button>", {
                 type: "button",
-                class: "btn btn-sm btn-danger icon-button position-absolute bottom-0 start-0 m-2 remove-file-btn",
+                class: "btn btn-sm btn-danger photo-action remove-file-btn",
                 "aria-label": `Remove ${file.name} from upload queue`,
                 text: "x",
             }));
@@ -410,7 +438,7 @@ $(document).ready(() => {
                 alert(`${file.name} is not a supported extension`);
                 return false;
             }
-            if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+            if (file.type && !file.type.startsWith("image/") && !file.type.startsWith("video/")) {
                 alert(`${file.name} is not a photo nor a video`);
                 return false;
             }
@@ -424,7 +452,6 @@ $(document).ready(() => {
             return request(path, "POST", data);
         }, "uploads", 2);
         if (success) {
-            location.hash = "photos";
             location.reload();
         }
     });
@@ -466,9 +493,9 @@ $(document).ready(() => {
         }
     }
 
-    $("#deleteSelectedBtn").on("click", () => deleteMediaItems(selectedFiles()));
-    $("#moveAlbumMenu .dropdown-item").on("click", function () {
-        moveMediaItems(selectedFiles(), this.dataset.targetAlbum);
+    $("#deleteSelectionBtn").on("click", () => deleteMediaItems(selectedFiles()));
+    $("#moveSelectionBtn").siblings("ul").find(".dropdown-item").on("click", function () {
+        moveMediaItems(selectedFiles(), $(this).text().trim());
     });
 
     // Album forms retain the existing API and validation rules.

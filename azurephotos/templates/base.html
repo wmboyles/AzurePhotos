@@ -20,63 +20,60 @@
   {% block jsinit %}
   {% endblock %}
 
-  <link rel="stylesheet" href="/static/index.css">
-  <link rel="stylesheet" href="/static/viewer.css">
+  <link rel="stylesheet" href="{{ static_asset_url('index.css') }}">
+  <link rel="stylesheet" href="{{ static_asset_url('viewer.css') }}">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
 </head>
 
 <body>
-  <header class="app-header d-flex align-items-center gap-3 bg-white border-bottom">
-    {% block title %}
-    <h1 class="app-title h5 mb-0 fw-semibold text-truncate flex-grow-1">Azure Photos</h1>
-    {% endblock %}
+  <header class="d-flex align-items-center gap-3 p-3">
+  {% block title %}
+    <h1>Azure Photos</h1>
+  {% endblock %}
   </header>
 
   <main>
-    <div class="progress mb-3" id="operationProgress" style="display: none;" aria-label="Operation progress">
-      <div class="progress-bar progress-bar-striped bg-success"
-        role="progressbar"
-        id="successProgress"
-        style="width: 0%;"
-        aria-valuenow="0"
-        aria-valuemin="0"
-        aria-valuemax="100"></div>
-      <div class="progress-bar progress-bar-striped bg-danger"
-        role="progressbar"
-        id="failureProgress"
-        style="width: 0%;"
-        aria-valuenow="0"
-        aria-valuemin="0"
-        aria-valuemax="100"></div>
-    </div>
-
     {% block upload %}
-    <section id="upload" data-page-view class="d-none" aria-labelledby="uploadHeading">
-      <div class="section-heading d-flex align-items-center justify-content-between gap-3 mb-3">
-        <h2 class="h5 mb-0" id="uploadHeading">Upload{% if album is defined %} to {{ album }}{% endif %}</h2>
-      </div>
+    <section id="upload" data-page-view>
+      <h2 class="display-6">Upload</h2>
       <form class="mb-3" id="uploadForm">
         <div id="uploadDropZone" class="border border-2 rounded p-3 my-3 bg-light">
-          <p class="text-body-secondary d-none d-md-block">Drag and drop photos and videos here, or choose files.</p>
-          <label for="formFileLg" class="btn btn-outline-primary mb-3">Choose photos and videos</label>
+          <h6>Drag and drop files here</h6>
+          <p class="text-muted">or</p>
+          <!-- TODO: Submit request without refreshing page. Would probably have to update DOM to include new image -->
+          <label for="formFileLg" class="btn btn-outline-primary">Choose files</label>
           <input class="d-none" id="formFileLg" type="file" accept="image/*,video/*" multiple name="upload" />
-          <div id="uploadSelectedFiles" class="row row-cols-3 row-cols-md-4 row-cols-lg-6 g-1"></div>
-          <button class="btn btn-primary mt-3" type="submit" id="submitUpload" disabled>Upload</button>
+          <div id="uploadSelectedFiles" class="row row-cols-4 row-cols-lg-6 grid g-0"></div>
+          <button class="btn btn-primary" type="submit" id="submitUpload" disabled>Submit</button>
         </div>
       </form>
+      <div class="progress" id="operationProgress" style="display: none;">
+        <div class="progress-bar progress-bar-striped bg-success"
+          role="progressbar"
+          id="successProgress"
+          style="width: 0%;"
+          aria-valuenow="0"
+          aria-valuemin="0"
+          aria-valuemax="100"></div>
+          <div class="progress-bar progress-bar-striped bg-danger"
+          role="progressbar"
+          id="failureProgress"
+          style="width: 0%;"
+          aria-valuenow="0"
+          aria-valuemin="0"
+          aria-valuemax="100"></div>
+      </div>
     </section>
     {% endblock %}
 
     {% if album is not defined %}
-    {% block albums %}
-    <section id="albums" data-page-view class="d-none" aria-labelledby="albumsHeading">
-      <div class="section-heading d-flex align-items-center justify-content-between gap-3 mb-3">
-        <h2 class="h5 mb-0" id="albumsHeading">Albums</h2>
-      </div>
+    <!-- Only need to list all albums when viewing non-albums -->
+    <section id="albums" data-page-view>
+      <h2 class="display-6">Albums</h2>
+      <!-- Create album form -->
       <div class="d-none row p-3 mb-4" id="createAlbumFormContainer">
         <div class="col-12 col-sm-10 col-md-8 col-lg-6">
           <form>
-            <label for="createAlbumInput" class="form-label">Album name</label>
             <input type="text" id="createAlbumInput" name="createAlbumInput" class="form-control mb-2" required placeholder="Album name" minlength="1" maxlength="1024">
             <div class="invalid-feedback mb-2">Invalid album name</div>
             <button type="submit" id="createAlbumSubmit" class="btn btn-primary w-100 mb-2" disabled>Create</button>
@@ -84,89 +81,80 @@
           </form>
         </div>
       </div>
-      <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 row-cols-xl-6 g-3">
+
+      <div class="row row-cols-3 row-cols-lg-4 row-cols-xl-6 grid">
+        <!-- Create album button -->
         <div class="col">
-          <button type="button" class="album-card btn d-block w-100 p-0 border-0 text-start text-reset" id="createAlbumCard">
-            <span class="ratio ratio-1x1 d-block bg-body-tertiary border rounded-3">
-              <span class="d-flex align-items-center justify-content-center">
-                <i class="bi bi-journal-plus create-album-icon text-secondary" aria-hidden="true"></i>
-              </span>
-            </span>
-            <span class="album-title d-block mt-2 fw-semibold">Create Album</span>
-          </button>
+          <div class="photo-card d-flex flex-column align-items-center justify-content-center h-100" id="createAlbumCard">
+            <i class="bi bi-journal-plus create-album-icon photo-card"></i>
+            <span class="mt-2 small text-nowrap">Create Album</span>
+          </div>
         </div>
-        {% for albumName in albums %}
+
+        {% for album in albums %}
         <div class="col">
-          <a href="/albums/{{ albumName | urlencode }}" class="album-card d-block text-reset text-decoration-none" title="{{ albumName }}">
-            <img src="/api/albums/thumbnail/{{ albumName | urlencode }}" class="img-thumbnail d-block w-100 p-0 border-0 object-fit-cover"
-              loading="lazy" alt="" draggable="false">
-            <span class="album-title d-block mt-2 fw-semibold">{{ albumName }}</span>
+          <a href="/albums/{{album}}" title="{{album}}">
+            <div class="photo-card position-relative">
+              <img src="/api/albums/thumbnail/{{album}}" class="img-fluid img-thumbnail" draggable="false">
+              <div class="album-title-overlay fw-bold fs-6 fs-lg-3">{{album}}</div>
+            </div>
           </a>
         </div>
-        {% else %}
-        <p class="text-body-secondary">Create an album to organize your photos.</p>
         {% endfor %}
       </div>
     </section>
-    {% endblock %}
     {% endif %}
 
     {% set moveAlbums = albums | reject('equalto', album) | list if album is defined else albums %}
 
     {% block media %}
-    <section id="photos" data-page-view aria-labelledby="photosHeading">
-      <div class="section-heading d-flex align-items-center justify-content-between gap-3 mb-3">
-        <h2 class="h5 mb-0" id="photosHeading">Photos</h2>
-      </div>
-      <p class="text-body-secondary small">
-        {% if album is not defined %}Photos and videos not in an album. {% endif %}
-        Touch and hold a photo to select it.
-      </p>
-      <div class="row row-cols-4 row-cols-lg-6 g-1" id="mediaGrid">
+    <section id="photos" data-page-view>
+      <h2 class="display-6">My Files</h2>
+      <div class="row row-cols-4 row-cols-lg-6 grid g-0">
         {% for media in medias %}
           {% include "partials/thumbnail.html" %}
         {% endfor %}
-      </div>
-      <div class="empty-state text-center py-5 px-3" id="mediaEmptyState" {% if medias %}hidden{% endif %}>
-        <i class="bi bi-images d-block mb-3 text-secondary" aria-hidden="true"></i>
-        <h3 class="h5">{% if album is defined %}This album is empty{% else %}No photos here yet{% endif %}</h3>
-        <p>{% if album is defined %}Upload some photos to get started.{% else %}Upload photos or browse your albums.{% endif %}</p>
-        <a class="btn btn-primary" href="#upload">Upload photos</a>
       </div>
     </section>
     {% endblock %}
   </main>
 
-  <div class="selection-bar d-flex align-items-center gap-2 bg-white border-top" id="selectionBar" role="region" aria-label="Selected photos" hidden>
-    <button type="button" class="btn btn-outline-secondary icon-button" id="clearSelectionBtn" aria-label="Cancel selection">
-      <i class="bi bi-x-lg" aria-hidden="true"></i>
-    </button>
-    <span id="selectionCount" class="selection-count small flex-grow-1" role="status">0 selected</span>
-    {% if moveAlbums %}
-    <div class="dropdown">
-      <button type="button" class="btn btn-outline-primary dropdown-toggle" id="moveSelectedBtn"
-        data-bs-toggle="dropdown" disabled>Move</button>
-      <ul class="dropdown-menu" id="moveAlbumMenu">
+  {% include "partials/viewer.html" %}
+
+  <div class="fixed-bottom d-flex flex-column bg-white" id="appFooter">
+    <div class="d-flex align-items-center gap-2 border-top" id="selectionBar" role="region" hidden>
+      <button type="button" class="btn btn-outline-secondary icon-button" id="clearSelectionBtn">
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+      </button>
+      <span class="small flex-grow-1" role="status" id="selectionCount">0 selected</span>
+      {% if moveAlbums %}
+      <div class="dropup">
+        <button type="button" class="btn btn-outline-primary dropdown-toggle" id="moveSelectionBtn" data-bs-toggle="dropdown">
+          <i class="bi bi-journal-arrow-up" aria-hidden="true"></i>
+          <span>Move</span>
+        </button>
+        <ul class="dropdown-menu">
         {% for albumName in moveAlbums %}
-        <li><button type="button" class="dropdown-item" data-target-album="{{ albumName }}">{{ albumName }}</button></li>
+          <li>
+            <button type="button" class="dropdown-item">{{ albumName }}</button>
+          </li>
         {% endfor %}
-      </ul>
+        </ul>
+      </div>
+      {% endif %}
+      <button type="button" class="btn btn-outline-danger" id="deleteSelectionBtn">
+        <i
+          class="{% if album is defined %}bi bi-journal-minus{% else %}bi-trash{% endif %}"
+          aria-hidden="true"></i>
+        <span>{% if album is defined %}Remove{% else %}Delete{% endif %}</span>
+      </button>
     </div>
-    {% endif %}
-    <button type="button" class="btn {% if album is defined %}btn-outline-secondary{% else %}btn-outline-danger{% endif %}"
-      id="deleteSelectedBtn" disabled>
-      {% if album is defined %}Remove{% else %}Delete{% endif %}
-    </button>
+
+    {% include "partials/nav.html" %}
   </div>
 
-  {% include "partials/nav.html" %}
-
-  {% block modal %}
-  {% include "partials/viewer.html" %}
-  {% endblock %}
-
-  <script src="/static/viewer.js"></script>
-  <script src="/static/index.js"></script>
+  <script src="{{ static_asset_url('viewer.js') }}"></script>
+  <script src="{{ static_asset_url('index.js') }}"></script>
 </body>
 
 </html>

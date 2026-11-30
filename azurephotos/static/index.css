@@ -1,165 +1,143 @@
-:root {
-    --navigation-height: 64px;
-    --selection-height: 76px;
+main {
+    padding: 0px
+             max(12px, env(safe-area-inset-right))
+             calc(64px + env(safe-area-inset-bottom))
+             max(12px, env(safe-area-inset-left));
+}
+
+#appFooter {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0
+             max(12px, env(safe-area-inset-right))
+             env(safe-area-inset-bottom)
+             max(12px, env(safe-area-inset-left));
+}
+
+/* Cover Safari toolbar gaps without changing the footer's position or size. */
+#appFooter::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: calc(100lvh - 100svh + env(safe-area-inset-bottom));
+    background: inherit;
+    pointer-events: none;
 }
 
 [hidden] {
     display: none !important;
 }
 
-body {
-    background: #fafafa;
-}
-
-main {
-    padding: 16px max(12px, env(safe-area-inset-right))
-             calc(var(--navigation-height) + env(safe-area-inset-bottom) + 16px) max(12px, env(safe-area-inset-left));
-}
-
-.is-selecting main {
-    padding-bottom: calc(var(--navigation-height) + var(--selection-height) + env(safe-area-inset-bottom) + 16px);
-}
-
-.app-header {
-    min-height: 64px;
-    padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
-}
-
-.app-title,
-.selection-count {
-    min-width: 0;
-}
-
-.section-heading h2 {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.btn,
-.dropdown-item {
-    min-height: 44px;
-}
-
-.icon-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    flex-shrink: 0;
-}
-
-nav[aria-label="Main navigation"] {
-    height: calc(var(--navigation-height) + env(safe-area-inset-bottom));
-    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-}
-
-.selection-bar {
-    position: fixed;
-    z-index: 1031;
-    bottom: calc(var(--navigation-height) + env(safe-area-inset-bottom));
-    left: 0;
-    right: 0;
-    min-height: var(--selection-height);
-    padding: 12px max(12px, env(safe-area-inset-right)) 12px max(12px, env(safe-area-inset-left));
-    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06);
-}
-
-.photo-open {
-    display: block;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-
-.photo-open {
-    touch-action: pan-y pinch-zoom;
-}
-
-.photo-open img {
-    -webkit-touch-callout: none;
-    user-select: none;
-}
-
-.photo-card {
-    border-radius: 0.5rem;
-    transition: transform 0.2s;
-}
-
-/* Hover and selected scaling */
-.photo-card:hover,
-.photo-card:has(.photo-checkbox:checked) {
-    transform: scale(0.96);
-}
-
-.photo-checkbox {
-    width: 24px;
-    height: 24px;
-    opacity: 0;
-    pointer-events: none;
-    background-color: rgba(255, 255, 255, 0.8);
-    transition: opacity 0.2s;
-}
-
-.is-selecting .photo-checkbox,
-.photo-card:focus-within .photo-checkbox {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .photo-card:hover .photo-checkbox {
-        opacity: 1;
-        pointer-events: auto;
-    }
-}
-
-.photo-open:focus-visible,
-nav[aria-label="Main navigation"] a:focus-visible,
-.album-card:focus-visible {
-    outline: 3px solid #0d6efd;
-    outline-offset: 2px;
-}
-
-.img-thumbnail {
-    aspect-ratio: 1;
-}
-
 @media (min-width: 1200px) {
-    #mediaGrid > .col {
+    #photos > .row > .col {
         width: calc(100% / 8);
     }
 }
 
 @media (min-width: 1920px) {
-    #mediaGrid > .col {
+    #photos > .row > .col {
         width: calc(100% / 12);
     }
 }
 
-.album-card img {
-    border-radius: 0.75rem;
+.photo-card {
+    position: relative;
+    transition: transform 0.2s;
+    touch-action: pan-y pinch-zoom;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
-.album-title {
-    overflow-wrap: anywhere;
+/* Normal mode: Checkbox appears on hover */
+.photo-card .photo-checkbox {
+    opacity: 0;
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    transition: opacity 0.2s;
+    pointer-events: none;
 }
 
-.empty-state > .bi {
-    font-size: 3rem;
+.photo-card:hover .photo-checkbox {
+    opacity: 1;
+    pointer-events: auto;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .photo-card,
-    .photo-checkbox {
-        transition: none;
+/* Selection mode: Checkboxes always visible */
+#photos.selection-mode .photo-checkbox {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Selection mode: Indicate entire card is clickable */
+#photos.selection-mode .photo-card {
+    cursor: pointer;
+}
+
+/* Make selected photos visually distinct */
+.photo-card:has(.photo-checkbox:checked) {
+    transform: scale(0.96);
+    opacity: 0.75;
+}
+
+/* Upload: Hide action buttons */
+.photo-card .photo-action  {
+    opacity: 0;
+    position: absolute;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    transition: opacity 0.2s;
+}
+
+/* Upload: Show action on buttons on hover */
+.photo-card:hover .photo-action  {
+    opacity: 1;
+}
+
+/* Upload: Always show action buttons on touch devices */
+@media (hover: none) {
+    #uploadSelectedFiles .photo-action {
+        opacity: 1;
     }
+}
+
+.img-thumbnail {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: block;
+    object-fit: cover;
+    aspect-ratio: 1;
+}
+
+.album-title-overlay {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    padding: 0;
+    color: white;
+    text-align: center;
+    background: rgba(0, 0, 0, 0.5);
+    border-bottom-left-radius: 0.5rem;
+    border-bottom-right-radius: 0.5rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 #createAlbumCard {
     container-type: inline-size;
+    aspect-ratio: 1;
+    cursor: pointer;
 }
 
 .create-album-icon {
-    font-size: clamp(2.5rem, 20cqw, 4rem);
+    font-size: clamp(2rem, 50cqw, 8rem);
+    line-height: 1;
 }

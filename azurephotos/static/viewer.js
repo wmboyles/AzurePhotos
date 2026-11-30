@@ -16,7 +16,7 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
     let swipe = null;
 
     function mediaButtons() {
-        return Array.from(mediaGrid.querySelectorAll(".photo-open"));
+        return Array.from(mediaGrid.querySelectorAll("img[data-full]"));
     }
 
     function isOpen() {
@@ -46,10 +46,6 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
         viewerStage.setAttribute("aria-busy", "false");
     }
 
-    function showNotice(message) {
-        $("#viewerNotice").text(message).prop("hidden", false);
-    }
-
     function showMedia(button, direction = 0) {
         clearMedia();
         viewedItem = button;
@@ -57,7 +53,6 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
         const video = mediaType === "video";
         $("#fullsizeModalLabel, #viewerInfoFilename").text(filename);
         $("#viewerDownload").attr("href", full);
-        $("#viewerNotice").prop("hidden", true);
         $("#viewerInfoType").text(`${video ? "Video" : "Photo"} (${getExtension(filename).slice(1).toUpperCase()})`);
         $("#viewerInfoDimensions, #viewerInfoDuration").text("Loading...");
         $("#viewerInfoDurationLabel, #viewerInfoDuration").prop("hidden", !video);
@@ -165,7 +160,6 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
     }).on("hidden.bs.modal", () => {
         clearMedia();
         viewedItem = null;
-        $("#viewerNotice").prop("hidden", true);
         opener?.focus({ preventScroll: true });
         updateControls();
         syncHistory();
@@ -189,9 +183,6 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
             info.hide();
         }
     }, true);
-    $("#viewerShareBtn").on("click", () => showNotice("Anonymous sharing is not implemented in this prototype."));
-    $("#viewerDownload").on("click", () => showNotice(
-        "The original opens in a new tab. Use your browser's save/download option."));
     $("#viewerDeleteBtn").on("click", () => {
         if (viewedItem) {
             onDelete([viewedItem.dataset.filename]);
@@ -199,7 +190,7 @@ function createViewer({ mediaGrid, getExtension, isBusy, onDelete, onMove }) {
     });
     $("#viewerMoveMenu .dropdown-item").on("click", function () {
         if (viewedItem) {
-            onMove([viewedItem.dataset.filename], this.dataset.targetAlbum);
+            onMove([viewedItem.dataset.filename], $(this).text().trim());
         }
     });
     $(document).on("keydown", event => {
